@@ -1,0 +1,6 @@
+{
+  "name": "Server Resource Controller",
+  "description": "A dashboard for monitoring real-time server resources (CPU, Memory, Disk IO) and configuring target resource utilization and automated alerting notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

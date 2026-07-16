@@ -1,7 +1,8 @@
-__pycache__/
-*.pyc
-*.pyo
-.env
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
 *.log
-/var/lib/hostalive/
-/var/log/hostalive/
+.env*
+!.env.example

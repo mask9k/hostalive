@@ -1,188 +1,144 @@
-<div align="center">
+# Server Resource Controller / 服务器资源占用与监控中心
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-
-<h1>HostAlive</h1>
-
-<p>Host monitoring &amp; automated reboot daemon<br>
-<strong>Health checks + 86-day auto-reboot + systemd/supervisor/Docker support</strong>
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-
-</div>
+[English](#english) | [简体中文](#简体中文)
 
 ---
 
-## Features
+## English
 
-- **Health Monitoring** — ICMP ping, TCP port checks, HTTP endpoint checks
-- **Automated Reboot** — Schedule server reboot every N days (default: 86 days)
-- **Notifications** — Feishu/Lark webhook, SMTP email, syslog
-- **Auto-Start** — systemd service/timer, supervisord, or Docker `restart: always`
-- **Zero Intervention** — Full cycle: check → reboot → restart → check again
+A professional full-stack web application designed for real-time server resource monitoring (CPU, RAM, Disk IO) and active resource occupancy control. It allows system administrators to simulate load on physical or cloud servers to prevent "idle" state reclamation, test threshold limits, and trigger automated alerts when metrics are exceeded.
 
-## Architecture
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-61dafb.svg)](https://react.dev/)
+[![Express](https://img.shields.io/badge/Backend-Express%20%2B%20TypeScript-lightgrey.svg)](https://expressjs.com/)
+[![TailwindCSS](https://img.shields.io/badge/Styling-Tailwind%20v4-38bdf8.svg)](https://tailwindcss.com/)
 
-```
-┌─────────────────────────────────────────────────┐
-│                  HostAlive                       │
-├──────────────┬──────────────┬───────────────────┤
-│  Health      │  Reboot      │  Notification     │
-│  Checker     │  Manager     │  Engine           │
-│              │              │                   │
-│ • ICMP Ping  │ • 86-day     │ • Feishu Webhook  │
-│ • TCP Ports  │   interval   │ • SMTP Email      │
-│ • HTTP URL   │ • Grace      │ • Syslog          │
-│              │   period     │                   │
-└──────┬───────┴──────┬───────┴────────┬──────────┘
-       │              │               │
-       └──────────────┼───────────────┘
-                      │
-              ┌───────▼───────┐
-              │   Auto-Start  │
-              │  systemd/     │
-              │  supervisor/  │
-              │  Docker       │
-              └───────────────┘
-```
+### 🌟 Key Features
 
-## Quick Start
+*   **Real-Time Monitoring Dashboard**: High-granularity (1-second intervals) interactive charts tracking CPU, Memory, and Disk IO.
+*   **Active Load Generation (Occupancy Control)**:
+    *   **CPU Stressing**: Multi-core worker-thread loops simulating stable, custom CPU workloads (0% to 95%).
+    *   **Memory Allocator**: Real buffer allocations with physical memory page writes to reserve memory (0% to 90%).
+    *   **Disk IO Spiker**: Continuous, timed read-write cycles using local temporary files with custom speed options (Low, Medium, High).
+*   **Automated Alerting Engine**:
+    *   Configure threshold boundaries for all three key metrics.
+    *   Supports **SMTP Authenticated Email Dispatch** (for real-world alerts to Gmail, Outlook, QQ, 163, etc.).
+    *   Includes a **Simulated Inbox Terminal** built into the dashboard for previewing email alerts without complex credentials.
+*   **System Telemetry Info**: Displays underlying platform details (OS, Arch, cores count, free memory).
+*   **Polished Responsive Design**: Aesthetic dashboard styling utilizing standard display typography (Inter, Space Grotesk) and custom layout animations.
 
-### Method 1: One-Click Install (Recommended)
+---
 
+### ⚙️ Installation & Deployment
+
+#### Prerequisites
+*   [Node.js](https://nodejs.org/) (v18.0.0 or higher recommended)
+*   npm or yarn
+
+#### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com/mask9k/hostalive.git
-cd hostalive
-sudo bash install.sh
-sudo nano /etc/hostalive/config.yaml   # Edit your targets
-sudo systemctl restart hostalive        # Or supervisorctl restart hostalive
+git clone https://github.com/yourusername/server-resource-controller.git
+cd server-resource-controller
+npm install
 ```
 
-### Method 2: Docker
-
+#### 2. Configure Environment Variables
+Copy `.env.example` to `.env` and adjust variables if needed:
 ```bash
-git clone https://github.com/mask9k/hostalive.git
-cd hostalive
-nano config.yaml                          # Edit your targets
-docker compose up -d
-docker compose logs -f hostalive
+cp .env.example .env
 ```
+*   `GEMINI_API_KEY`: Required only for custom AI integrations.
+*   `APP_URL`: Public hosted endpoint URL (for self-referential alerts).
 
-### Method 3: Manual
-
+#### 3. Run Development Server
+Spins up the Express full-stack environment on port `3000`:
 ```bash
-pip3 install pyyaml
-sudo cp hostalive.py /opt/hostalive/
-sudo mkdir -p /etc/hostalive /var/lib/hostalive /var/log/hostalive
-sudo cp config.yaml /etc/hostalive/
-sudo python3 /opt/hostalive/hostalive.py --config /etc/hostalive/config.yaml daemon
+npm run dev
 ```
 
-## Configuration
-
-Edit `/etc/hostalive/config.yaml`:
-
-```yaml
-targets:
-  - name: "My Server"
-    host: "127.0.0.1"
-    ports:
-      - 22
-      - 443
-    http_checks:
-      - url: "http://127.0.0.1/health"
-        expected_status: 200
-        timeout: 10
-
-check_interval: 60
-
-reboot:
-  enabled: true
-  interval_days: 86        # <-- Change this value
-  grace_period_seconds: 120
-  warn_before_seconds: 300
-
-notifications:
-  feishu_webhook: "https://open.feishu.cn/open-apis/bot/v2/hook/YOUR_HOOK_ID"
-  syslog: true
-
-logging:
-  level: "INFO"
-  file: "/var/log/hostalive/hostalive.log"
-```
-
-## CLI Commands
-
+#### 4. Build & Start in Production
+Compiles Vite client bundle to `dist/`, bundles the backend TypeScript server using `esbuild` into a single CommonJS file (`dist/server.cjs`), and boots up:
 ```bash
-# Run a single health check cycle
-python3 hostalive.py --config /etc/hostalive/config.yaml check
-
-# Show next reboot countdown
-python3 hostalive.py --config /etc/hostalive/config.yaml reboot-status
-
-# Trigger immediate reboot (requires sudo)
-python3 hostalive.py --config /etc/hostalive/config.yaml reboot-now
-
-# Run as daemon
-python3 hostalive.py --config /etc/hostalive/config.yaml daemon
-
-# Generate default config
-python3 hostalive.py generate-config > config.yaml
+npm run build
+npm start
 ```
 
-## How the 86-Day Reboot Works
+---
 
+### 🧠 How It Works (The Mechanisms)
+
+1.  **CPU Occupancy**: Leverages Node.js `worker_threads` (aligned to your core count) performing precise active load cycles (spinning math operations for `X` ms per 100ms cycle) to hold target usages without locking up the server event loop.
+2.  **Memory Occupancy**: Allocates physical `Buffer` segments of 15MB chunks and fills them dynamically using `Buffer.fill()`. Filling ensures that the operating system commits physical memory pages rather than lazily swapping them.
+3.  **Disk IO Occupancy**: Periodically performs high-speed asynchronous read-write operations against `disk_load_temp.dat` inside the workspace root, reporting instantaneous read/write speeds in MB/s.
+
+---
+
+---
+
+## 简体中文
+
+一款专为系统管理员、测试人员及运维开发的服务器资源实时监控与主动占用控制器（Full-Stack Full Control）。支持实时追踪 CPU、内存与磁盘 IO 的健康状况，并能自定义目标占用比例，让物理服务器或云主机看起来处于活跃运行状态，从而避免因空闲被云服务商回收，同时支持在超过预设阈值时自动通过真实 SMTP 服务器或本地内置模拟器投递报警邮件。
+
+### 🌟 核心功能
+
+*   **实时仪表盘监控**: 1秒级采样，以极高精度渲染 CPU 核心、物理内存使用率、磁盘瞬时 IO 写入/读取速率的折线趋势。
+*   **主动负载占用（非闲置模拟）**:
+    *   **CPU 压力分配**: 智能调用 Node.js `worker_threads` 多线程在各核心并行运算，精准模拟 0% - 95% 的自定义 CPU 算力负载。
+    *   **物理内存锁定**: 动态申请物理内存 Buffer 数据段并填充 `0xAA` 校验码，强迫操作系统真正分配对应空间的物理内存页。
+    *   **磁盘高频 IO 吞吐**: 创建磁盘临时测试文件进行读写循环，提供“低、中、高”三种强度控制（最高可达 45MB/s 以上）。
+*   **自动化多级邮件预警**:
+    *   独立设置 CPU、内存、磁盘 IO 的红色警告线及冷却周期。
+    *   支持**真实 SMTP 发信服务网关**（QQ邮箱、网易邮箱、Gmail等内置支持）。
+    *   提供**内置可视化信箱模拟终端**，无需配置任何第三方邮箱即可实时捕捉、排查及渲染完整的报警 HTML 详情信。
+*   **系统遥测与宿主信息**: 提供底层宿主平台环境（操作系统、内核版本、核心数、物理大小、架构等）。
+*   **极简精致的设计语言**: 使用优美的字体组合 (Inter, JetBrains Mono) 配合流畅入场动效、微悬停反馈，实现高品质的运维仪表盘。
+
+---
+
+### ⚙️ 部署与运行
+
+#### 环境要求
+*   [Node.js](https://nodejs.org/) (建议版本 v18.0.0 及以上)
+*   npm 包管理器
+
+#### 1. 下载并安装依赖
+```bash
+git clone https://github.com/yourusername/server-resource-controller.git
+cd server-resource-controller
+npm install
 ```
-Day 0:  Server boots → hostalive starts (systemd/supervisor/Docker)
-        Last reboot timestamp: Day 0
 
-Day 0-85:  Health checks run every 60s
-           Reboot check: "next reboot in X days" → skip
+#### 2. 配置环境变量
+复制配置文件样本并命名为 `.env`：
+```bash
+cp .env.example .env
+```
+*   `GEMINI_API_KEY`: 如需后续集成 AI 功能，可配置对应的 API KEY。
+*   `APP_URL`: 当前服务的公网暴露地址。
 
-Day 86:  Health check runs
-         Reboot check: "time is up" → TRIGGER REBOOT
-         Notification sent (Feishu/email/syslog)
-         Server reboots
-
-Day 86+:  Docker/supervisor/systemd auto-restores hostalive
-          Last reboot timestamp: Day 86
-          Next reboot: Day 86 + 86 = Day 172
-          Cycle continues indefinitely
+#### 3. 运行开发环境
+一键启动 Express + Vite 联合开发服务器，绑定 `3000` 端口：
+```bash
+npm run dev
 ```
 
-**Key guarantees:**
-1. ✅ Every 86 days the server auto-restarts
-2. ✅ Docker `restart: always` / supervisor `autorestart=true` / systemd `Restart=always` ensures hostalive comes back up
-3. ✅ State file (`/var/lib/hostalive/last_reboot_date`) persists across reboots
-4. ✅ Zero manual intervention needed
-
-## File Layout
-
-```
-/etc/hostalive/      # Configuration
-  config.yaml
-/opt/hostalive/      # Application
-  hostalive.py
-  install.sh
-/var/lib/hostalive/  # State (reboot timestamps)
-  last_reboot_date
-/var/log/hostalive/  # Logs
-  hostalive.log
-  hostalive.stdout.log
-  hostalive.stderr.log
+#### 4. 生产打包与运行
+将前端 React App 编译为静态文件输出至 `dist/`，同时使用 `esbuild` 将后端 TypeScript 主机服务一键打包成单文件 `dist/server.cjs` 并运行：
+```bash
+npm run build
+npm start
 ```
 
-## Init System Support
+---
 
-| System | Unit Files | Auto-Start | Auto-Restart |
-|--------|-----------|------------|--------------|
-| systemd | `.service` + `.timer` | `WantedBy=multi-user.target` | `Restart=always` |
-| supervisord | `conf.d/hostalive.conf` | `autostart=true` | `autorestart=true` |
-| Docker | `docker-compose.yml` | `restart: always` | `restart: always` |
+### 🧠 技术内幕
 
-`install.sh` auto-detects the init system and sets up the appropriate service.
+1.  **CPU 主动加压**: 采用多核心工作线程。每 100ms 为一个循环周期，工作线程根据用户设定的占用百分比进行“忙碌逻辑运算”与“挂起休眠”的高频交替，不会阻塞 Node 本身的单线程事件循环。
+2.  **真实物理内存申请**: 为防止虚拟内存在空闲时被系统页交换（Swap Out），控制器每次按 15MB 的单元块开辟 Buffer 并灌入物理字节。这会在系统资源清单中创建真实、持久、无法被压缩的内存开销。
+3.  **磁盘 IO 吞吐**: 高频调取 `fs.promises.writeFile` 和 `fs.promises.readFile` 吞吐临时测试文件。关闭磁盘占用时，系统会自动将物理临时文件进行清空，不遗留无用垃圾数据。
 
-## License
+---
 
-MIT License — see [LICENSE](LICENSE) file.
+### 📄 开源许可证
+
+本项目基于 [Apache-2.0 License](LICENSE) 协议开源。
