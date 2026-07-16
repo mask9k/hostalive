@@ -1,7 +1,7 @@
 #!/bin/bash
 # =============================================================================
 # hostalive installer
-# One-click setup: copies files, creates systemd units, starts services
+# One-click setup: copies files, creates supervisor/systemd units, starts service
 # Usage: sudo bash install.sh
 # =============================================================================
 
@@ -31,37 +31,52 @@ fi
 info "=== HostAlive Installer ==="
 info ""
 
-# 1. Install Python dependencies
-info "Checking Python3..."
-if ! command -v python3 &>/dev/null; then
+# 1. Find Python3
+PYTHON3=$(which python3 2>/dev/null || which python3.12 2>/dev/null || which python3.11 2>/dev/null || echo "")
+if [[ -z "$PYTHON3" ]]; then
+    # Try common locations
+    for p in /opt/mamba/bin/python3 /opt/conda/bin/python3 /usr/bin/python3; do
+        if [[ -x "$p" ]]; then
+            PYTHON3="$p"
+            break
+        fi
+    done
+fi
+
+if [[ -z "$PYTHON3" ]]; then
     error "python3 not found. Please install Python 3.8+"
     exit 1
 fi
-info "Python3: $(python3 --version)"
+info "Python3: $PYTHON3 ($($PYTHON3 --version 2>&1))"
 
-# Check PyYAML
-if ! python3 -c "import yaml" 2>/dev/null; then
+# 2. Check/install PyYAML
+if ! $PYTHON3 -c "import yaml" 2>/dev/null; then
     warn "PyYAML not found, installing..."
-    pip3 install pyyaml 2>/dev/null || \
+    $PYTHON3 -m pip install pyyaml 2>/dev/null || \
     apt-get install -y python3-yaml 2>/dev/null || \
     yum install -y python3-pyyaml 2>/dev/null || \
     error "Failed to install PyYAML. Please install manually: pip3 install pyyaml"
 fi
 info "PyYAML: OK"
 
-# 2. Create directories
+# 3. Create directories
 info "Creating directories..."
 mkdir -p "$CONFIG_DIR" "$STATE_DIR" "$LOG_DIR" "$INSTALL_DIR"
 
-# 3. Copy files
+# 4. Copy files
 info "Installing files..."
 cp "$SCRIPT_DIR/hostalive.py" "$INSTALL_DIR/hostalive.py"
-cp "$SCRIPT_DIR/config.yaml" "$CONFIG_DIR/config.yaml"
+cp "$SCRIPT_DIR/config.yaml" "$CONFIG_DIR/config.yaml" 2>/dev/null || true
 cp "$SCRIPT_DIR/install.sh" "$INSTALL_DIR/install.sh" 2>/dev/null || true
 
-# 4. Create systemd service
-info "Creating systemd service..."
-cat > /etc/systemd/system/hostalive.service << 'SERVICE'
+# 5. Detect init system and install appropriate service
+info "Detecting init system..."
+
+if systemctl list-unit-files &>/dev/null 2>&1; then
+    # systemd available
+    info "Detected: systemd"
+    
+    cat > /etc/systemd/system/hostalive.service << SVCEOF
 [Unit]
 Description=HostAlive - Host Monitoring & Automated Reboot Daemon
 After=network-online.target docker.service
@@ -69,21 +84,19 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /opt/hostalive/hostalive.py daemon --config /etc/hostalive/config.yaml
+ExecStart=${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml daemon
 Restart=always
 RestartSec=30
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=hostalive
-Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PATH=/opt/mamba/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 [Install]
 WantedBy=multi-user.target
-SERVICE
+SVCEOF
 
-# 5. Create systemd timer
-info "Creating systemd timer..."
-cat > /etc/systemd/system/hostalive.timer << 'TIMER'
+    cat > /etc/systemd/system/hostalive.timer << TMREOF
 [Unit]
 Description=HostAlive - Run health checks on schedule
 
@@ -95,61 +108,63 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
-TIMER
+TMREOF
 
-# Also create a periodic check timer for the daemon mode
-cat > /etc/systemd/system/hostalive-check.timer << 'CHECKTIMER'
-[Unit]
-Description=HostAlive Periodic Health Check Timer
+    systemctl daemon-reload
+    systemctl enable --now hostalive.service 2>/dev/null || true
+    systemctl enable --now hostalive.timer 2>/dev/null || true
+    info "systemd service enabled and started"
 
-[Timer]
-OnBootSec=120
-OnUnitActiveSec=60s
-AccuracySec=1s
-Persistent=true
+elif supervisord --version &>/dev/null 2>&1; then
+    # supervisor available
+    info "Detected: supervisord"
+    
+    cat > /etc/supervisor/conf.d/hostalive.conf << SUPEOF
+[program:hostalive]
+command=${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml daemon
+directory=${INSTALL_DIR}
+autostart=true
+autorestart=true
+startsecs=5
+startretries=3
+stopwaitsecs=10
+stopsig=TERM
+stdout_logfile=${LOG_DIR}/hostalive.stdout.log
+stdout_logfile_maxbytes=10MB
+stdout_logfile_backups=5
+stderr_logfile=${LOG_DIR}/hostalive.stderr.log
+stderr_logfile_maxbytes=10MB
+stderr_logfile_backups=5
+environment=PATH="/opt/mamba/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+SUPEOF
 
-[Install]
-WantedBy=timers.target
-CHECKTIMER
-
-cat > /etc/systemd/system/hostalive-check.service << 'CHECKSVC'
-[Unit]
-Description=HostAlive Single Health Check
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /opt/hostalive/hostalive.py check --config /etc/hostalive/config.yaml
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=hostalive-check
-CHECKSVC
-
-# 6. Enable and start
-info "Enabling and starting services..."
-systemctl daemon-reload
-systemctl enable --now hostalive.service
-systemctl enable --now hostalive.timer
+    # Reload supervisor
+    if supervisorctl -c /etc/supervisor/supervisord.conf reread 2>/dev/null; then
+        supervisorctl -c /etc/supervisor/supervisord.conf update 2>/dev/null
+        sleep 3
+        info "supervisor service started"
+    else
+        warn "Could not reload supervisor (may need manual restart)"
+    fi
+else
+    warn "No systemd or supervisord found. Install one to auto-start hostalive."
+    warn "You can manually run: ${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml daemon"
+fi
 
 info ""
 info "=== Installation Complete ==="
 info ""
-info "Services:"
-info "  Service: hostalive.service  (long-lived daemon)"
-info "  Timer:   hostalive.timer    (periodic health checks)"
+info "Configuration:  ${CONFIG_DIR}/config.yaml"
+info "Binary:         ${INSTALL_DIR}/hostalive.py"
+info "State:          ${STATE_DIR}/"
+info "Logs:           ${LOG_DIR}/"
 info ""
 info "Commands:"
-info "  systemctl status hostalive.service"
-info "  journalctl -u hostalive -f"
-info "  hostalive reboot-status"
-info "  hostalive check"
+info "  ${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml check"
+info "  ${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml reboot-status"
+info "  ${PYTHON3} ${INSTALL_DIR}/hostalive.py --config ${CONFIG_DIR}/config.yaml reboot-now"
 info ""
-info "Config:    /etc/hostalive/config.yaml"
-info "Binary:    /opt/hostalive/hostalive.py"
-info "State:     /var/lib/hostalive/"
-info "Logs:      /var/log/hostalive/"
-info ""
-warn "IMPORTANT: Edit /etc/hostalive/config.yaml to configure your targets!"
+warn "IMPORTANT: Edit ${CONFIG_DIR}/config.yaml to configure your targets!"
 warn "Set your Feishu webhook URL for notifications."
 warn ""
 warn "Reboot interval is 86 days. Adjust in config.yaml under 'reboot.interval_days'"
