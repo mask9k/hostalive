@@ -1,0 +1,43 @@
+# hostalive configuration
+# -----------------------
+
+# Targets to monitor
+targets:
+  - name: "localhost"
+    host: "127.0.0.1"
+    ports:
+      - 22
+    http_checks:
+      - url: "http://127.0.0.1/"
+        expected_status: 200
+        timeout: 10
+
+# Health check interval (seconds)
+check_interval: 60
+
+# Reboot settings
+reboot:
+  enabled: true
+  interval_days: 86
+  grace_period_seconds: 120
+  warn_before_seconds: 300
+
+# Notifications
+notifications:
+  feishu_webhook: ""
+  email_enabled: false
+  smtp_host: "smtp.example.com"
+  smtp_port: 587
+  smtp_user: ""
+  smtp_password: ""
+  email_from: "hostalive@example.com"
+  email_to: "admin@example.com"
+  syslog: true
+  syslog_facility: "local0"
+
+# Logging
+logging:
+  level: "INFO"
+  file: "/var/log/hostalive/hostalive.log"
+  max_bytes: 10485760
+  backup_count: 5
